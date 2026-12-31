@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mortal Animal</string>
+    <string name="title_activity_main">Mortal Animal</string>
+    <string name="package_name">com.mortalanimal.game</string>
+    <string name="custom_url_scheme">com.mortalanimal.game</string>
+</resources>

@@ -1,0 +1,17 @@
+{
+  "name": "mortal-animal",
+  "version": "1.0.0",
+  "description": "Mortal Animal — Fúria Selvagem: jogo de luta de animais humanizados estilo arcade retrô",
+  "private": true,
+  "scripts": {
+    "sync": "cap sync android",
+    "open-android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0"
+  }
+}

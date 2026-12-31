@@ -1,0 +1,13 @@
+{
+  "appId": "com.mortalanimal.game",
+  "appName": "Mortal Animal",
+  "webDir": "www",
+  "backgroundColor": "#070304",
+  "android": {
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https",
+    "hostname": "localhost"
+  }
+}
