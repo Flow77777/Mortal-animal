@@ -2,11 +2,11 @@
 
 Jogo de luta 2D para celular com **animais humanizados** lutando em uma arena sombria estilo arcade retrô: rounds melhor-de-3, combos, golpes especiais, finalização **ANIMALITY** e um modo escadinha até o **Chefe Sombrio**.
 
-> Baixe o APK pronto na aba **Releases** do GitHub (release `android-v1.0.0`) ou em **Actions → artefato `Mortal-Animal-APK`**.
+> Baixe o APK pronto na aba **Releases** do GitHub (release `android-v1.1.0`) ou em **Actions → artefato `Mortal-Animal-APK`**.
 
 ## 📱 Como instalar no celular
 
-1. Baixe o **`Mortal-Animal.apk`** da [Release android-v1.0.0](https://github.com/Flow77777/Mortal-animal/releases/tag/android-v1.0.0).
+1. Baixe o **`Mortal-Animal.apk`** da [Release android-v1.1.0](https://github.com/Flow77777/Mortal-animal/releases/tag/android-v1.1.0).
 2. Toque no arquivo no celular e, se o Android pedir, permita **"instalar de fontes desconhecidas"** (o APK é debug-assinado, só para instalação direta).
 3. Abra **Mortal Animal** e boa luta! 🦁🐺
 
@@ -21,12 +21,22 @@ Jogo de luta 2D para celular com **animais humanizados** lutando em uma arena so
 
 **Modo escadinha:** vença os 3 rivais (2 rounds cada) e enfrente a versão sombria do lutador mais forte. Vença o chefe para virar o **Campeão da Selva** 🏆 (o título fica salvo no aparelho).
 
+## 🥊 Gameplay — luta de verdade, com movimento!
+
+![Soco articulado](docs/gameplay-soco.jpg)
+
+Os lutadores são **esqueletos animados** (quadril, peito, cabeça, cotovelos, punhos, joelhos e pés): o **soco estica o braço**, o **chute estica a perna**, tem ciclo de caminhada, guarda de defesa, reação de impacto, deslize ao apanhar, pulo com pernas dobradas e queda de K.O. — nada de imagem estática deslizando pela tela.
+
+![Chute articulado](docs/gameplay-chute.jpg)
+
+📱 A luta é sempre na **tela DEITADA (paisagem)**: o jogo trava a orientação no celular e mostra um aviso para virar o aparelho em modo retrato.
+
 ## 🎮 Controles
 
 **Celular (touch):** `◀ ▶` mover • `⬆` pular • `🛡` defender (segurar) • `👊` soco • `🦵` chute • `🔥` especial (50 de energia)
 **PC (teclado):** `A/D` mover • `W`/`Espaço` pular • `S` defender • `J` soco • `K` chute • `L` especial • `P`/`Esc` pausar
 
-Dica: vire o celular em modo paisagem para enxergar a arena inteira.
+Dica: a luta trava a tela em paisagem automaticamente — é só virar o celular.
 
 ## 🎨 Arte e design (Canva)
 
@@ -45,7 +55,7 @@ Dica: vire o celular em modo paisagem para enxergar a arena inteira.
 
 ### Compilar o APK você mesmo
 
-**Pelo GitHub (recomendado):** aba **Actions → Build APK → Run workflow** (ou qualquer push nesta branch). Ao final, baixe o artefato `Mortal-Animal-APK` ou o APK da Release `android-v1.0.0`.
+**Pelo GitHub (recomendado):** aba **Actions → Build APK → Run workflow** (ou qualquer push nesta branch). Ao final, baixe o artefato `Mortal-Animal-APK` ou o APK da Release `android-v1.1.0`.
 
 **Localmente:**
 ```bash

@@ -114,6 +114,7 @@ let phase = "idle";           // intro | fightcall | fight | roundEnd | finishPr
 let phaseT = 0, paused = false;
 let roundNum = 1, roundsWon = null, matchTimer = 99;
 let timeNow = 0, shake = 0, timeScale = 1, winnerSide = null;
+let hitstop = 0, camZoom = 1;
 let input = freshInput();
 let keysDown = {};
 let ai = { think: 0, intent: "approach" };
@@ -126,6 +127,7 @@ function showScreen(name) {
   $("screen-" + name).classList.remove("active");
   $("screen-" + name).classList.add("active");
   screen = name;
+  if (name !== "fight") unlockLandscape();
   if (name === "fight") requestAnimationFrame(fitCanvas);
 }
 
@@ -183,6 +185,7 @@ function makeFighter(id, x, facing, boss, difficulty) {
     energy: 20, state: "idle", stateT: 0, hitDone: false, spawned: false,
     blocking: false, flash: 0, phase: Math.random() * 6.28, deadRot: 0,
     dmgMul: boss ? 1.18 : (0.9 + difficulty * 0.07),
+    look: LOOKS[id], walkPhase: Math.random() * 6, moving: false, _px: x,
   };
 }
 function stateDur(f) {
@@ -245,6 +248,7 @@ function applyHit(attacker, defender, rawDmg, kind) {
   else dmg = Math.round(dmg);
   defender.hp = Math.max(0, defender.hp - dmg);
   defender.flash = 0.16;
+  hitstop = blocked ? 0.015 : (kind === "special" ? 0.07 : kind === "kick" ? 0.055 : 0.04);
   attacker.energy = Math.min(100, attacker.energy + (kind === "kick" ? 10 : 7));
   defender.energy = Math.min(100, defender.energy + 5);
 
@@ -348,6 +352,14 @@ function updateAI(dt) {
 function updateFighter(f, opp, dt) {
   if (f.flash > 0) f.flash -= dt;
   f.stateT += dt;
+  // Caminhada: detecta deslocamento real p/ tocar o ciclo de passadas
+  const dxPrev = f.x - (f._px !== undefined ? f._px : f.x);
+  f._px = f.x;
+  f.moving = f.grounded && Math.abs(dxPrev) > 1.2;
+  if (f.moving) {
+    f.walkPhase += dt * 11 * (f.def.speed / 320);
+    if (Math.random() < dt * 6) spawnDust(f.x - f.facing * 24, GROUND_Y, 1);
+  }
 
   // Física (pulo)
   if (!f.grounded) {
@@ -360,12 +372,21 @@ function updateFighter(f, opp, dt) {
     f.deadRot = Math.min(1, f.deadRot + dt * 2.4);
     return;
   }
-  if (st === "hit") { if (f.stateT >= stateDur(f)) cancelToIdle(f); return; }
+  if (st === "hit") {
+    const hp2 = Math.min(1, f.stateT / stateDur(f));
+    f.x -= f.facing * 210 * dt * (1 - hp2);
+    clampFighter(f);
+    if (f.stateT >= stateDur(f)) cancelToIdle(f);
+    return;
+  }
 
   // Ataques: resolve o golpe no meio da animação
   if (st === "punch" || st === "kick" || st === "special") {
     const dur = stateDur(f), p = f.stateT / dur;
-    if (st === "special" && !f.spawned && p >= 0.45) { f.spawned = true; fireProjectile(f); }
+    if (st === "special" && !f.spawned && p >= 0.52) { f.spawned = true; fireProjectile(f); }
+    const stepSp = st === "punch" ? 250 : st === "kick" ? 185 : 70;
+    f.x += f.facing * stepSp * dt * (p < 0.55 ? 1 : 0.25);
+    clampFighter(f);
     if (!f.hitDone && (st === "punch" || st === "kick") && p >= 0.32 && p <= 0.8) {
       f.hitDone = true;
       const range = st === "punch"
@@ -442,14 +463,532 @@ function updateFx(dt) {
 }
 
 /* ---------- Desenho ---------- */
-function drawFighter(f) {
-  const img = f.img;
-  const ready = img.complete && img.naturalWidth > 0;
-  const w = f.dispW, h = f.dispH;
-  const bob = f.state === "idle" && f.grounded ? Math.sin(timeNow * 4.2 + f.phase) * 5 : 0;
-  const airBob = !f.grounded ? 0 : bob;
+/* ============================================================
+   ANIMAÇÃO ARTICULADA DOS LUTADORES
+   Os lutadores são desenhados com esqueleto (quadril, peito,
+   cabeça, cotovelos, punhos, joelhos, pés) animado por poses
+   e trilhas de movimento — soco estica o braço, chute estica
+   a perna, caminhada tem ciclo de passadas, etc.
+   ============================================================ */
+const LOOKS = {
+  leao: {
+    head: "lion", headScale: 0.96, chestHalf: 52, pelvisHalf: 40, armW: 25, legW: 31,
+    fur: "#d9a05a", furDark: "#b57f34", skin: "#d9a05a",
+    torsoA: "#c12733", torsoB: "#7e1420", sleeve: "#a31f2b", bracer: "#8f1d24",
+    pants: "#8f1d24", shin: "#a31f2b", trim: "#e8b34b", belt: "#5e1220", skirt: "#7e1420",
+    claws: 1, stripes: false, bare: false, pauldron: 1.0, sash: "#5e1220",
+  },
+  lobo: {
+    head: "wolf", headScale: 1.0, chestHalf: 45, pelvisHalf: 35, armW: 21, legW: 26,
+    fur: "#8d97a9", furDark: "#5d6678", skin: "#9aa3b5",
+    torsoA: "#2e4f9e", torsoB: "#1a2f63", sleeve: "#2e4f9e", bracer: "wrap",
+    pants: "#6b7587", shin: "#2e4f9e", trim: "#c7d2e8", belt: "#1c2340", skirt: "#22335e",
+    claws: 2, stripes: false, bare: false, pauldron: 0.85, sash: "#1c2340",
+  },
+  tigresa: {
+    head: "tiger", headScale: 1.0, chestHalf: 43, pelvisHalf: 34, armW: 21, legW: 26,
+    fur: "#e08a2e", furDark: "#b96a1e", skin: "#e08a2e",
+    torsoA: "#3e6b34", torsoB: "#24401f", sleeve: "#3e6b34", bracer: "wrapDark",
+    pants: "#dd862c", shin: "#2b2e33", trim: "#d8c27a", belt: "#15181d", skirt: "#2c4c26",
+    claws: 3, stripes: true, bare: false, pauldron: 0.7, sash: "#15181d",
+    tail: "tiger", scarf: "#3e6b34",
+  },
+  gorila: {
+    head: "gorilla", headScale: 1.06, chestHalf: 66, pelvisHalf: 52, armW: 33, legW: 38,
+    fur: "#453831", furDark: "#2e2622", skin: "#4a3a32",
+    torsoA: "#7d624e", torsoB: "#544033", sleeve: "#4a3a32", bracer: "#7a4a28",
+    pants: "#3a2f2a", shin: "#6e4525", trim: "#b9c0c9", belt: "#5d3a20", skirt: "#6e4525",
+    claws: 0, stripes: false, bare: true, pauldron: 0.9, sash: "#3f2812",
+  },
+};
 
-  // Sombra
+/* Poses-base (coordenadas locais: origem no chão entre os pés, +x = frente, -y = cima) */
+const POSES = {
+  guard: { pelvisX: 0, pelvisY: -188, chestX: 8, chestY: -300, headX: 20, headY: -354, headRot: 0,
+    elF_x: 78, elF_y: -278, haF_x: 60, haF_y: -326, elB_x: -52, elB_y: -276, haB_x: -20, haB_y: -328,
+    knF_x: 52, knF_y: -96, ftF_x: 68, ftF_y: 0, knB_x: -48, knB_y: -98, ftB_x: -66, ftB_y: 0 },
+  punch: { pelvisX: 14, pelvisY: -190, chestX: 30, chestY: -302, headX: 48, headY: -356, headRot: 0.06,
+    elF_x: 114, elF_y: -310, haF_x: 178, haF_y: -306, elB_x: -48, elB_y: -282, haB_x: -24, haB_y: -330,
+    knF_x: 62, knF_y: -100, ftF_x: 92, ftF_y: 0, knB_x: -52, knB_y: -96, ftB_x: -84, ftB_y: 0 },
+  chamber: { pelvisX: -2, pelvisY: -186, chestX: 2, chestY: -296, headX: 14, headY: -350, headRot: -0.05,
+    elF_x: 74, elF_y: -272, haF_x: 56, haF_y: -316, elB_x: -52, elB_y: -268, haB_x: -18, haB_y: -326,
+    knF_x: 74, knF_y: -156, ftF_x: 36, ftF_y: -108, knB_x: -40, knB_y: -100, ftB_x: -60, ftB_y: 0 },
+  kick: { pelvisX: -6, pelvisY: -194, chestX: -20, chestY: -292, headX: -8, headY: -348, headRot: -0.12,
+    elF_x: 44, elF_y: -256, haF_x: 70, haF_y: -268, elB_x: -70, elB_y: -262, haB_x: -88, haB_y: -300,
+    knF_x: 84, knF_y: -214, ftF_x: 176, ftF_y: -216, knB_x: -34, knB_y: -104, ftB_x: -48, ftB_y: 0 },
+  charge: { pelvisX: -4, pelvisY: -168, chestX: -10, chestY: -278, headX: 0, headY: -330, headRot: 0.15,
+    elF_x: 36, elF_y: -238, haF_x: -6, haF_y: -206, elB_x: -58, elB_y: -232, haB_x: -52, haB_y: -200,
+    knF_x: 58, knF_y: -92, ftF_x: 76, ftF_y: 0, knB_x: -56, knB_y: -90, ftB_x: -80, ftB_y: 0 },
+  thrust: { pelvisX: 16, pelvisY: -190, chestX: 32, chestY: -300, headX: 52, headY: -352, headRot: 0.08,
+    elF_x: 102, elF_y: -302, haF_x: 168, haF_y: -296, elB_x: 84, elB_y: -322, haB_x: 150, haB_y: -330,
+    knF_x: 64, knF_y: -102, ftF_x: 94, ftF_y: 0, knB_x: -54, knB_y: -98, ftB_x: -86, ftB_y: 0 },
+  block: { pelvisX: 2, pelvisY: -176, chestX: 14, chestY: -288, headX: 24, headY: -340, headRot: 0.18,
+    elF_x: 70, elF_y: -262, haF_x: 72, haF_y: -324, elB_x: 48, elB_y: -252, haB_x: 60, haB_y: -306,
+    knF_x: 52, knF_y: -94, ftF_x: 72, ftF_y: 0, knB_x: -38, knB_y: -96, ftB_x: -58, ftB_y: 0 },
+  hit: { pelvisX: -8, pelvisY: -182, chestX: -22, chestY: -294, headX: -38, headY: -346, headRot: -0.28,
+    elF_x: 52, elF_y: -246, haF_x: 66, haF_y: -282, elB_x: -66, elB_y: -248, haB_x: -82, haB_y: -282,
+    knF_x: 38, knF_y: -96, ftF_x: 54, ftF_y: 0, knB_x: -52, knB_y: -98, ftB_x: -78, ftB_y: 0 },
+  jump: { pelvisX: 2, pelvisY: -190, chestX: 14, chestY: -302, headX: 26, headY: -354, headRot: 0.02,
+    elF_x: 66, elF_y: -330, haF_x: 88, haF_y: -378, elB_x: -56, elB_y: -316, haB_x: -76, haB_y: -356,
+    knF_x: 58, knF_y: -128, ftF_x: 36, ftF_y: -58, knB_x: -34, knB_y: -118, ftB_x: -64, ftB_y: -70 },
+  win: { pelvisX: 0, pelvisY: -190, chestX: 6, chestY: -306, headX: 14, headY: -364, headRot: -0.3,
+    elF_x: 58, elF_y: -340, haF_x: 74, haF_y: -404, elB_x: -52, elB_y: -332, haB_x: -68, haB_y: -396,
+    knF_x: 44, knF_y: -100, ftF_x: 64, ftF_y: 0, knB_x: -42, knB_y: -102, ftB_x: -62, ftB_y: 0 },
+  ko: { pelvisX: 0, pelvisY: -186, chestX: -6, chestY: -296, headX: -12, headY: -350, headRot: -0.15,
+    elF_x: 60, elF_y: -280, haF_x: 90, haF_y: -240, elB_x: -62, elB_y: -282, haB_x: -96, haB_y: -256,
+    knF_x: 70, knF_y: -80, ftF_x: 96, ftF_y: -6, knB_x: -66, knB_y: -84, ftB_x: -92, ftB_y: -4 },
+};
+const POSE_KEYS = Object.keys(POSES.guard);
+const TRACKS = {
+  punch: [[0, "guard"], [0.28, "punch"], [0.52, "punch"], [1, "guard"]],
+  kick: [[0, "guard"], [0.24, "chamber"], [0.48, "kick"], [0.68, "kick"], [1, "guard"]],
+  special: [[0, "guard"], [0.38, "charge"], [0.58, "thrust"], [0.8, "thrust"], [1, "guard"]],
+  hit: [[0, "hit"], [0.35, "hit"], [1, "guard"]],
+};
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+function sampleTrack(track, p) {
+  p = clamp01(p);
+  for (let i = 0; i < track.length - 1; i++) {
+    const [t0, n0] = track[i], [t1, n1] = track[i + 1];
+    if (p <= t1 || i === track.length - 2) {
+      const lt = clamp01((p - t0) / Math.max(0.0001, t1 - t0));
+      const e = lt * lt * (3 - 2 * lt);
+      const A = POSES[n0], B = POSES[n1], out = {};
+      for (const k of POSE_KEYS) out[k] = lerp(A[k], B[k], e);
+      return out;
+    }
+  }
+  return { ...POSES.guard };
+}
+function walkPose(f) {
+  const p = { ...POSES.guard };
+  const w = f.walkPhase, s = Math.sin(w), c = Math.cos(w);
+  const liftF = Math.max(0, c) * 30, liftB = Math.max(0, -c) * 30;
+  p.ftF_x = 68 + s * 38; p.ftF_y = -liftF; p.knF_x = 52 + s * 30; p.knF_y = -96 - liftF * 0.45;
+  p.ftB_x = -66 - s * 38; p.ftB_y = -liftB; p.knB_x = -48 - s * 30; p.knB_y = -98 - liftB * 0.45;
+  p.haF_x = 60 - s * 14; p.haF_y = -326 + Math.abs(s) * 4;
+  p.haB_x = -20 + s * 14; p.haB_y = -328;
+  p.pelvisY = -188 + Math.sin(2 * w) * 3;
+  p.chestY = -300 + Math.sin(2 * w) * 2;
+  p.headY = -354 + Math.sin(2 * w) * 2;
+  return p;
+}
+function getPose(f) {
+  const st = f.state;
+  if (st === "punch" || st === "kick" || st === "special" || st === "hit") {
+    return sampleTrack(TRACKS[st], f.stateT / stateDur(f));
+  }
+  if (st === "ko") return { ...POSES.ko };
+  if (st === "win") {
+    const p = { ...POSES.win };
+    const b = Math.abs(Math.sin(timeNow * 5 + f.phase));
+    p.pelvisY -= b * 10; p.chestY -= b * 12; p.headY -= b * 12;
+    p.haF_y -= b * 8; p.haB_y -= b * 8;
+    return p;
+  }
+  if (!f.grounded) {
+    const p = { ...POSES.jump };
+    const fall = clamp01(f.vy / 1000);
+    p.ftF_y = lerp(-58, -14, fall); p.ftB_y = lerp(-70, -20, fall);
+    p.knF_y = lerp(-128, -104, fall); p.knB_y = lerp(-118, -102, fall);
+    return p;
+  }
+  if (f.blocking) {
+    const p = { ...POSES.block };
+    const pulse = Math.sin(timeNow * 10 + f.phase) * 2;
+    p.haF_y += pulse; p.haB_y += pulse;
+    return p;
+  }
+  if (f.moving) return walkPose(f);
+  const p = { ...POSES.guard };
+  const br = Math.sin(timeNow * 2.3 + f.phase);
+  p.chestY += br * 3; p.headY += br * 2.5;
+  p.haF_y += Math.sin(timeNow * 4.4 + f.phase) * 4;
+  p.haB_y -= Math.sin(timeNow * 4.4 + f.phase) * 4;
+  p.pelvisX += Math.sin(timeNow * 1.2 + f.phase) * 2.5;
+  return p;
+}
+
+/* ---------- Helpers de desenho ---------- */
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = Math.min(255, Math.round(((n >> 16) & 255) * f));
+  const g = Math.min(255, Math.round(((n >> 8) & 255) * f));
+  const b = Math.min(255, Math.round((n & 255) * f));
+  return `rgb(${r},${g},${b})`;
+}
+function lerpPt(a, b, t) { return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) }; }
+function drawSeg(x1, y1, x2, y2, w, color) {
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.strokeStyle = "rgba(16,6,3,0.9)"; ctx.lineWidth = w + 5;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+  ctx.strokeStyle = color; ctx.lineWidth = w;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+}
+function drawBand(cx, cy, dx, dy, len, color, lw) {
+  const l = Math.hypot(dx, dy) || 1, px = -dy / l, py = dx / l;
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx - px * len / 2, cy - py * len / 2);
+  ctx.lineTo(cx + px * len / 2, cy + py * len / 2);
+  ctx.stroke();
+}
+function polyPath(pts, fill, strokeWidth) {
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.closePath();
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (strokeWidth !== 0) { ctx.strokeStyle = "rgba(18,6,2,0.55)"; ctx.lineWidth = strokeWidth || 3; ctx.stroke(); }
+}
+function ell(x, y, rx, ry, fill, rot) {
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot || 0, 0, Math.PI * 2);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  ctx.strokeStyle = "rgba(18,6,2,0.55)"; ctx.lineWidth = 3; ctx.stroke();
+}
+function linePath(pts, color, lw) {
+  ctx.strokeStyle = color; ctx.lineWidth = lw; ctx.lineCap = "round"; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+  ctx.stroke();
+}
+function computeJoints(pose, L) {
+  const pelvis = { x: pose.pelvisX, y: pose.pelvisY };
+  const chest = { x: pose.chestX, y: pose.chestY };
+  let dir = { x: chest.x - pelvis.x, y: chest.y - pelvis.y };
+  const dl = Math.hypot(dir.x, dir.y) || 1;
+  dir = { x: dir.x / dl, y: dir.y / dl };
+  const perp = { x: -dir.y, y: dir.x };
+  const top = { x: chest.x + dir.x * 12, y: chest.y + dir.y * 12 };
+  const off = (c, pv, dv, pvAmt, dvAmt) => ({ x: c.x + pv.x * pvAmt + dir.x * dvAmt, y: c.y + pv.y * pvAmt + dir.y * dvAmt });
+  return {
+    pelvis, chest, dir, perp, top,
+    head: { x: pose.headX, y: pose.headY },
+    shF: off(top, perp, dir, L.chestHalf * 0.80, 0), shB: off(top, perp, dir, -L.chestHalf * 0.76, 0),
+    hipF: off(pelvis, perp, dir, L.pelvisHalf * 0.42, 4), hipB: off(pelvis, perp, dir, -L.pelvisHalf * 0.42, 4),
+    elF: { x: pose.elF_x, y: pose.elF_y }, haF: { x: pose.haF_x, y: pose.haF_y },
+    elB: { x: pose.elB_x, y: pose.elB_y }, haB: { x: pose.haB_x, y: pose.haB_y },
+    knF: { x: pose.knF_x, y: pose.knF_y }, ftF: { x: pose.ftF_x, y: pose.ftF_y },
+    knB: { x: pose.knB_x, y: pose.knB_y }, ftB: { x: pose.ftB_x, y: pose.ftB_y },
+  };
+}
+function drawArm(j, front, L, ghost) {
+  const sh = front ? j.shF : j.shB, el = front ? j.elF : j.elB, ha = front ? j.haF : j.haB;
+  const dk = front ? 1 : 0.66, armW = L.armW * (front ? 1 : 0.92);
+  const col = (c) => (ghost ? "#ffffff" : shade(c, dk));
+  const mid = lerpPt(sh, el, 0.55);
+  drawSeg(sh.x, sh.y, mid.x, mid.y, armW, col(L.sleeve));
+  if (!ghost) drawBand(mid.x, mid.y, el.x - sh.x, el.y - sh.y, armW * 1.08, shade(L.trim, dk), 5);
+  drawSeg(mid.x, mid.y, el.x, el.y, armW * 0.82, col(L.skin));
+  if (L.stripes && !ghost) drawBand(lerpPt(mid, el, 0.4).x, lerpPt(mid, el, 0.4).y, el.x - mid.x, el.y - mid.y, armW * 0.95, "#2a1a0e", 6);
+  if (L.bracer === "wrap" || L.bracer === "wrapDark") {
+    drawSeg(el.x, el.y, ha.x, ha.y, armW * 0.8, col(L.skin));
+    if (!ghost) {
+      const wc = L.bracer === "wrap" ? shade("#2b3446", dk) : shade("#191c20", dk);
+      for (const t of [0.3, 0.55, 0.8]) {
+        const bp = lerpPt(el, ha, t);
+        drawBand(bp.x, bp.y, ha.x - el.x, ha.y - el.y, armW * 0.98, wc, 6);
+      }
+    }
+  } else {
+    drawSeg(el.x, el.y, ha.x, ha.y, armW * 0.88, col(L.bracer));
+    if (!ghost) {
+      const bp = lerpPt(el, ha, 0.25);
+      drawBand(bp.x, bp.y, ha.x - el.x, ha.y - el.y, armW * 1.02, shade(L.trim, dk), 5);
+    }
+  }
+  // Punho (pata)
+  const r = armW * 0.62;
+  ctx.beginPath(); ctx.arc(ha.x, ha.y, r, 0, Math.PI * 2);
+  ctx.fillStyle = col(L.skin); ctx.fill();
+  ctx.strokeStyle = ghost ? "#fff" : "rgba(16,6,3,0.85)"; ctx.lineWidth = 3; ctx.stroke();
+  if (!ghost) {
+    for (const [ox, oy] of [[0.55, -0.32], [0.78, 0], [0.55, 0.32]]) {
+      ctx.beginPath(); ctx.arc(ha.x + ox * r, ha.y + oy * r, r * 0.42, 0, Math.PI * 2);
+      ctx.fillStyle = shade(L.skin, dk); ctx.fill();
+      ctx.strokeStyle = "rgba(16,6,3,0.6)"; ctx.lineWidth = 2; ctx.stroke();
+    }
+    if (front && L.claws) {
+      ctx.fillStyle = "#e8e2d4";
+      for (let i = -1; i <= 1; i++) {
+        const bx = ha.x + r * 0.8, by = ha.y + i * r * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 3); ctx.lineTo(bx + 10 + L.claws * 6, by + i * 1.5); ctx.lineTo(bx, by + 3);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+}
+function drawLeg(j, front, L, ghost) {
+  const hip = front ? j.hipF : j.hipB, knee = front ? j.knF : j.knB, foot = front ? j.ftF : j.ftB;
+  const dk = front ? 1 : 0.66, legW = L.legW * (front ? 1 : 0.92);
+  const col = (c) => (ghost ? "#ffffff" : shade(c, dk));
+  drawSeg(hip.x, hip.y, knee.x, knee.y, legW, col(L.pants));
+  if (L.stripes && !ghost) {
+    for (const t of [0.35, 0.62]) {
+      const bp = lerpPt(hip, knee, t);
+      drawBand(bp.x, bp.y, knee.x - hip.x, knee.y - hip.y, legW * 1.1, "#2a1a0e", 7);
+    }
+  }
+  drawSeg(knee.x, knee.y, foot.x, foot.y, legW * 0.84, col(L.skin));
+  const g1 = lerpPt(knee, foot, 0.15), g2 = lerpPt(knee, foot, 0.85);
+  drawSeg(g1.x, g1.y, g2.x, g2.y, legW * 0.92, col(L.shin));
+  if (!ghost) drawBand(g1.x, g1.y, foot.x - knee.x, foot.y - knee.y, legW * 1.0, shade(L.trim, dk), 4);
+  // Pé (pata)
+  ctx.beginPath(); ctx.ellipse(foot.x + 9, foot.y - 5, 18, 9.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = col(L.skin); ctx.fill();
+  ctx.strokeStyle = ghost ? "#fff" : "rgba(16,6,3,0.85)"; ctx.lineWidth = 3; ctx.stroke();
+  if (!ghost) {
+    for (const [ox, oy] of [[22, -10], [26, -4], [22, 1]]) {
+      ctx.beginPath(); ctx.arc(foot.x + ox, foot.y + oy, 4.6, 0, Math.PI * 2);
+      ctx.fillStyle = shade(L.skin, dk); ctx.fill();
+      ctx.strokeStyle = "rgba(16,6,3,0.6)"; ctx.lineWidth = 2; ctx.stroke();
+    }
+    if (front && L.claws) {
+      ctx.fillStyle = "#d9d2c2";
+      for (const oy of [-11, -5, 0]) {
+        ctx.beginPath();
+        ctx.moveTo(foot.x + 25, foot.y + oy - 2.5);
+        ctx.lineTo(foot.x + 33 + L.claws * 2, foot.y + oy + 1);
+        ctx.lineTo(foot.x + 25, foot.y + oy + 2.5);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+}
+
+function drawTailAndScarf(j, L, f) {
+  if (L.tail === "tiger") {
+    const sway = Math.sin(timeNow * 3.2 + f.phase) * 16;
+    const base = { x: j.pelvis.x - j.perp.x * L.pelvisHalf * 0.8, y: j.pelvis.y + 14 };
+    const tip = { x: base.x - 78, y: base.y - 74 + sway };
+    const ctrl = { x: base.x - 52, y: base.y - 26 + sway * 0.4 };
+    for (let i = 0; i <= 10; i++) {
+      const t = i / 10, mt = 1 - t;
+      const x = mt * mt * base.x + 2 * mt * t * ctrl.x + t * t * tip.x;
+      const y = mt * mt * base.y + 2 * mt * t * ctrl.y + t * t * tip.y;
+      const r = 12 * (1 - t * 0.55);
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = i % 3 === 2 ? "#2a1a0e" : shade(L.fur, 0.95); ctx.fill();
+      ctx.strokeStyle = "rgba(16,6,3,0.5)"; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
+  if (L.scarf) {
+    const neck = { x: j.top.x - j.perp.x * 16, y: j.top.y + 16 };
+    ctx.fillStyle = shade(L.scarf, 0.9);
+    ctx.strokeStyle = "rgba(16,6,3,0.55)"; ctx.lineWidth = 3;
+    for (const off of [0, 14]) {
+      const wv = Math.sin(timeNow * 7 + f.phase + off) * 9;
+      ctx.beginPath();
+      ctx.moveTo(neck.x, neck.y + off * 0.5);
+      ctx.quadraticCurveTo(neck.x - 46, neck.y + 12 + wv, neck.x - 88, neck.y + 30 + wv * 1.4 + off);
+      ctx.quadraticCurveTo(neck.x - 44, neck.y + 22 + wv + off, neck.x, neck.y + 14 + off * 0.5);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  }
+}
+function drawTorso(j, L) {
+  const { pelvis, chest, dir, perp } = j;
+  const pw = L.pelvisHalf, cw = L.chestHalf, ww = (pw + cw) / 2 * 0.74;
+  const waist = lerpPt(pelvis, chest, 0.45);
+  const P = (c, pvAmt, dvAmt) => ({ x: c.x + perp.x * pvAmt + dir.x * dvAmt, y: c.y + perp.y * pvAmt + dir.y * dvAmt });
+  const grad = ctx.createLinearGradient(pelvis.x, pelvis.y, chest.x, chest.y);
+  grad.addColorStop(0, shade(L.torsoB, 1));
+  grad.addColorStop(1, shade(L.torsoA, 1));
+  ctx.beginPath();
+  const p0 = P(pelvis, -pw, 0);
+  ctx.moveTo(p0.x, p0.y);
+  ctx.quadraticCurveTo(P(waist, -ww - 4, 0).x, P(waist, -ww - 4, 0).y, P(chest, -cw * 0.9, 10).x, P(chest, -cw * 0.9, 10).y);
+  ctx.lineTo(P(chest, cw * 0.9, 10).x, P(chest, cw * 0.9, 10).y);
+  ctx.quadraticCurveTo(P(waist, ww + 4, 0).x, P(waist, ww + 4, 0).y, P(pelvis, pw, 0).x, P(pelvis, pw, 0).y);
+  ctx.closePath();
+  ctx.fillStyle = grad; ctx.fill();
+  ctx.strokeStyle = "rgba(16,6,3,0.7)"; ctx.lineWidth = 3.5; ctx.stroke();
+  // Peitorais
+  for (const sgn of [-1, 1]) {
+    const pc = P(chest, sgn * cw * 0.42, 16);
+    ctx.save(); ctx.translate(pc.x, pc.y); ctx.rotate(Math.atan2(perp.y, perp.x));
+    ctx.beginPath(); ctx.ellipse(0, 0, cw * 0.38, 15, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(255,255,255,0.10)"; ctx.fill();
+    ctx.strokeStyle = "rgba(10,4,2,0.5)"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+  if (L.bare) {
+    // Correias de couro cruzadas (gorila)
+    drawSeg(P(chest, cw * 0.72, 4).x, P(chest, cw * 0.72, 4).y, P(pelvis, -pw * 0.4, 20).x, P(pelvis, -pw * 0.4, 20).y, 13, shade(L.sash, 1));
+    drawSeg(P(chest, -cw * 0.72, 4).x, P(chest, -cw * 0.72, 4).y, P(pelvis, pw * 0.4, 20).x, P(pelvis, pw * 0.4, 20).y, 13, shade(L.sash, 0.85));
+  } else {
+    const ec = P(chest, 0, 22);
+    ctx.beginPath(); ctx.arc(ec.x, ec.y, 10, 0, Math.PI * 2);
+    ctx.fillStyle = shade(L.trim, 1); ctx.fill();
+    ctx.strokeStyle = "rgba(16,6,3,0.7)"; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(ec.x, ec.y, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = shade(L.torsoB, 1); ctx.fill();
+  }
+}
+function drawBeltSkirt(j, L) {
+  const { pelvis, dir } = j;
+  const pw = L.pelvisHalf;
+  ctx.save();
+  ctx.translate(pelvis.x, pelvis.y);
+  ctx.rotate(Math.atan2(dir.x, -dir.y));
+  // Painel traseiro
+  polyPath([{ x: -pw + 2, y: 4 }, { x: -8, y: 4 }, { x: -16, y: 46 }, { x: -pw + 10, y: 40 }], shade(L.skirt, 0.7));
+  // Painel frontal
+  polyPath([{ x: 10, y: 4 }, { x: pw - 2, y: 4 }, { x: pw - 12, y: 48 }, { x: 20, y: 42 }], shade(L.skirt, 0.92));
+  // Aba central
+  polyPath([{ x: -13, y: 5 }, { x: 15, y: 5 }, { x: 9, y: 54 }, { x: 0, y: 66 }, { x: -10, y: 54 }], shade(L.skirt, 1.08));
+  ctx.strokeStyle = shade(L.trim, 0.95); ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.moveTo(-11, 56); ctx.lineTo(0, 63); ctx.lineTo(9, 56); ctx.stroke();
+  // Cinto
+  ctx.fillStyle = shade(L.belt, 1);
+  ctx.fillRect(-pw - 4, -12, (pw + 4) * 2, 20);
+  ctx.strokeStyle = "rgba(16,6,3,0.75)"; ctx.lineWidth = 3; ctx.strokeRect(-pw - 4, -12, (pw + 4) * 2, 20);
+  ctx.beginPath(); ctx.arc(0, -2, 9.5, 0, Math.PI * 2);
+  ctx.fillStyle = shade(L.trim, 1); ctx.fill();
+  ctx.strokeStyle = "rgba(16,6,3,0.75)"; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, -2, 4, 0, Math.PI * 2);
+  ctx.fillStyle = shade(L.belt, 1); ctx.fill();
+  ctx.restore();
+}
+function drawPauldron(j, L, front) {
+  const sh = front ? j.shF : j.shB;
+  const dk = front ? 1 : 0.62;
+  const r = L.armW * 1.0 * (L.pauldron || 1) * (front ? 1 : 0.8);
+  ctx.beginPath(); ctx.arc(sh.x, sh.y - r * 0.38, r, 0, Math.PI * 2);
+  ctx.fillStyle = shade(L.sleeve, dk); ctx.fill();
+  ctx.strokeStyle = "rgba(16,6,3,0.75)"; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); ctx.arc(sh.x, sh.y - r * 0.38, r * 0.72, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.strokeStyle = shade(L.trim, dk); ctx.lineWidth = 4; ctx.stroke();
+}
+function drawHead(j, L, pose) {
+  const hs = L.headScale || 1;
+  ctx.save();
+  ctx.translate(j.head.x, j.head.y);
+  ctx.rotate(pose.headRot);
+  ctx.scale(hs, hs);
+  if (L.head === "lion") {
+    // Juba em camadas
+    for (const [rad, col, cx] of [[68, "#8a5a22", -6], [56, "#b57f34", -2]]) {
+      ctx.beginPath();
+      for (let i = 0; i <= 28; i++) {
+        const a = (i / 28) * Math.PI * 2;
+        const rr = rad * (i % 2 === 0 ? 1 : 0.82);
+        const x = cx + Math.cos(a) * rr, y = 2 + Math.sin(a) * rr * 0.96;
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+      ctx.strokeStyle = "rgba(40,20,2,0.6)"; ctx.lineWidth = 3; ctx.stroke();
+    }
+    ell(12, -4, 40, 42, L.skin);
+    ell(-36, -25, 10, 10, L.furDark);
+    ell(39, 13, 30, 21, "#eccc8f");
+    ell(58, 4, 11, 8, "#6e3428");
+    linePath([{ x: 6, y: -30 }, { x: 40, y: -21 }], "#5f3d14", 7);
+    ell(27, -13, 8, 5.5, "#1c0f04");
+    ctx.beginPath(); ctx.arc(30, -15, 2, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+    linePath([{ x: 24, y: 23 }, { x: 55, y: 15 }], "#4a2c10", 3.5);
+    polyPath([{ x: 42, y: 16 }, { x: 51, y: 15 }, { x: 46, y: 28 }], "#f5eedd", 2);
+    for (const [x, y] of [[46, 8], [53, 11], [48, 14]]) {
+      ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fillStyle = "rgba(74,44,16,0.7)"; ctx.fill();
+    }
+  } else if (L.head === "wolf") {
+    polyPath([{ x: -26, y: -24 }, { x: -30, y: -56 }, { x: -8, y: -36 }], shade(L.fur, 0.8));
+    polyPath([{ x: -2, y: -32 }, { x: 5, y: -66 }, { x: 23, y: -34 }], L.fur);
+    polyPath([{ x: 3, y: -38 }, { x: 7, y: -56 }, { x: 17, y: -37 }], "#c8cfdd", 0);
+    polyPath([{ x: -28, y: 6 }, { x: -46, y: 15 }, { x: -30, y: 19 }, { x: -44, y: 28 }, { x: -22, y: 27 }], shade(L.fur, 0.85));
+    polyPath([
+      { x: -30, y: -28 }, { x: -2, y: -40 }, { x: 28, y: -30 }, { x: 58, y: -8 },
+      { x: 55, y: 4 }, { x: 38, y: 10 }, { x: 44, y: 21 }, { x: 16, y: 23 },
+      { x: -8, y: 28 }, { x: -26, y: 16 }, { x: -36, y: 0 },
+    ], L.fur);
+    polyPath([{ x: 14, y: 20 }, { x: 42, y: 19 }, { x: 52, y: 6 }, { x: 28, y: 3 }], shade(L.fur, 1.3), 0);
+    linePath([{ x: 1, y: -27 }, { x: 29, y: -20 }], shade(L.fur, 0.6), 6);
+    ell(16, -16, 8, 5, "#f2b33d");
+    ell(19, -16, 3.2, 3.6, "#14100a", 0);
+    ell(57, -4, 10, 8, "#101216");
+    ctx.beginPath(); ctx.arc(60, -7, 2.2, 0, Math.PI * 2); ctx.fillStyle = "#9fb2cc"; ctx.fill();
+    linePath([{ x: 14, y: 14 }, { x: 50, y: 6 }], "#20242e", 3.5);
+    polyPath([{ x: 36, y: 9 }, { x: 45, y: 7 }, { x: 40, y: 21 }], "#f5eedd", 2);
+    linePath([{ x: 56, y: 3 }, { x: 52, y: 10 }], "#20242e", 2.5);
+  } else if (L.head === "tiger") {
+    ell(-22, -32, 13, 13, shade(L.fur, 0.85));
+    ell(-22, -32, 7, 7, "#2a1a0e");
+    ell(16, -40, 12, 12, L.fur);
+    ell(16, -40, 6.5, 6.5, "#2a1a0e");
+    ctx.beginPath(); ctx.arc(19, -43, 2.4, 0, Math.PI * 2); ctx.fillStyle = "#fff2da"; ctx.fill();
+    ell(2, -4, 44, 42, L.fur);
+    ell(28, 10, 32, 25, "#f3e2c8");
+    for (const [x1, y1, x2, y2] of [[-6, -40, -2, -24], [8, -44, 12, -28], [22, -40, 24, -26], [34, -16, 28, -3], [42, -9, 35, 3], [-34, -16, -20, -10], [-36, 2, -22, 4]]) {
+      linePath([{ x: x1, y: y1 }, { x: x2, y: y2 }], "#33200f", 5.5);
+    }
+    linePath([{ x: 6, y: -24 }, { x: 32, y: -19 }], "#33200f", 6);
+    ell(20, -12, 8, 5.5, "#d98a1f");
+    ell(21, -12, 2.4, 4.2, "#14100a", 0);
+    ctx.beginPath(); ctx.arc(23, -14, 1.8, 0, Math.PI * 2); ctx.fillStyle = "#fff"; ctx.fill();
+    ell(56, 0, 11, 8, "#b0524f");
+    linePath([{ x: 55, y: 8 }, { x: 53, y: 16 }], "#7a3b2e", 3);
+    linePath([{ x: 30, y: 21 }, { x: 54, y: 16 }], "#7a3b2e", 3.5);
+    polyPath([{ x: 42, y: 17 }, { x: 50, y: 16 }, { x: 45, y: 28 }], "#f5eedd", 2);
+    ctx.strokeStyle = "rgba(255,255,255,0.8)"; ctx.lineWidth = 2;
+    for (const [x1, y1, x2, y2] of [[48, 8, 76, -3], [50, 12, 78, 10], [48, 16, 74, 21]]) {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  } else { // gorila
+    ell(0, 0, 48, 50, "#3a2f2b");
+    ell(-15, -4, 11, 12, "#463631");
+    ell(-15, -4, 6, 6.5, "#2b211c");
+    ell(16, 4, 36, 40, "#7a5f4e");
+    ell(24, -16, 32, 12, "#2b211c", -0.1);
+    ell(12, -4, 5, 4, "#0d0906", 0);
+    ell(32, -6, 7, 5, "#0d0906", 0);
+    ctx.beginPath(); ctx.arc(34, -8, 1.8, 0, Math.PI * 2); ctx.fillStyle = "#e8dcc8"; ctx.fill();
+    polyPath([{ x: 34, y: -12 }, { x: 48, y: 2 }, { x: 50, y: 12 }, { x: 40, y: 14 }, { x: 36, y: 2 }], "#4c3a31");
+    ell(46, 13, 6, 4, "#17100c", 0);
+    ell(36, 15, 5, 3.5, "#17100c", 0);
+    ell(24, 24, 32, 20, "#6b5244");
+    ell(16, 33, 24, 12, "#5f473a");
+    linePath([{ x: 2, y: 28 }, { x: 43, y: 24 }], "#17100c", 4);
+    polyPath([{ x: 30, y: 25 }, { x: 40, y: 24 }, { x: 40, y: 29 }, { x: 31, y: 30 }], "#d8cdbd", 1.5);
+    ctx.strokeStyle = "rgba(20,12,8,0.7)"; ctx.lineWidth = 3.5; ctx.lineCap = "round";
+    for (const [x1, y1, x2, y2] of [[-28, -34, -14, -44], [-2, -44, 12, -50], [22, -42, 34, -46]]) {
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+function drawFighterBody(f, pose) {
+  const L = f.look;
+  const j = computeJoints(pose, L);
+  // Rastro fantasma do golpe (sensação de velocidade)
+  if ((f.state === "punch" || f.state === "kick" || f.state === "special") && f.stateT > 0) {
+    const dur = stateDur(f), p = f.stateT / dur;
+    if (p > 0.16 && p < 0.82) {
+      const gj = computeJoints(sampleTrack(TRACKS[f.state], Math.max(0, p - 0.17)), L);
+      ctx.save(); ctx.globalAlpha = 0.16;
+      if (f.state === "kick") drawLeg(gj, true, L, true);
+      else drawArm(gj, true, L, true);
+      ctx.restore();
+    }
+  }
+  drawTailAndScarf(j, L, f);
+  drawLeg(j, false, L, false);          // perna de trás
+  drawArm(j, false, L, false);          // braço de trás
+  drawTorso(j, L);
+  drawPauldron(j, L, false);
+  drawPauldron(j, L, true);
+  drawLeg(j, true, L, false);           // perna da frente
+  drawBeltSkirt(j, L);
+  // Pescoço
+  const neckPt = { x: j.head.x - j.dir.x * 23, y: j.head.y - j.dir.y * 23 };
+  drawSeg(j.top.x, j.top.y, neckPt.x, neckPt.y, 27 * (L.head === "gorilla" ? 1.35 : 1), shade(L.furDark, 0.95));
+  drawHead(j, L, pose);
+  drawArm(j, true, L, false);           // braço da frente (por cima da ombreira)
+}
+function drawFighter(f) {
+  const w = f.dispW, h = f.dispH;
+  // Sombra no chão
   const airH = Math.max(0, GROUND_Y - f.y);
   const shScale = Math.max(0.45, 1 - airH / 520);
   ctx.save();
@@ -460,51 +999,27 @@ function drawFighter(f) {
   ctx.fill(); ctx.restore();
 
   ctx.save();
-  ctx.translate(f.x, f.y - airBob);
-
-  // Animações por estado
-  let rot = 0, lunge = 0, sx = 1, sy = 1;
+  ctx.translate(f.x, f.y);
   if (f.state === "ko") {
     const k = f.deadRot * f.deadRot;
-    rot = -f.facing * k * 1.42;
-    ctx.translate(0, -k * 10);
-  } else if (f.state === "punch") {
-    const p = Math.min(1, f.stateT / 0.30);
-    lunge = Math.sin(p * Math.PI) * 42; rot = f.facing * Math.sin(p * Math.PI) * 0.07; sx = 1 + Math.sin(p * Math.PI) * 0.05;
-  } else if (f.state === "kick") {
-    const p = Math.min(1, f.stateT / 0.48);
-    lunge = Math.sin(p * Math.PI) * 34; rot = -f.facing * Math.sin(p * Math.PI) * 0.10; sy = 1 - Math.sin(p * Math.PI) * 0.04;
-  } else if (f.state === "special") {
-    const p = Math.min(1, f.stateT / 0.55);
-    lunge = p < 0.45 ? -Math.sin(p / 0.45 * Math.PI * 0.5) * 20 : Math.sin((p - 0.45) / 0.55 * Math.PI) * 34;
-    rot = f.facing * (p < 0.45 ? -0.06 : 0.09);
-  } else if (f.state === "hit") {
-    const p = Math.min(1, f.stateT / 0.26);
-    lunge = -Math.sin(p * Math.PI) * 18; rot = -f.facing * Math.sin(p * Math.PI) * 0.09;
-  } else if (f.state === "win") {
-    sy = 1 + Math.abs(Math.sin(timeNow * 6 + f.phase)) * 0.045;
-  } else if (f.blocking) {
-    rot = f.facing * 0.05;
-  } else if (!f.grounded) {
-    rot = f.facing * 0.10;
+    ctx.rotate(-f.facing * k * 1.42);
+    ctx.translate(0, -k * 8);
   }
-
-  ctx.rotate(rot);
-  ctx.translate(lunge, 0);
-  ctx.scale(f.facing * sx, sy);
-
   const filter = [];
   if (f.flash > 0.02) filter.push("brightness(2.2) saturate(0.4)");
-  if (f.boss) filter.push("hue-rotate(125deg) contrast(1.12) brightness(0.92)");
-  if (f.blocking) filter.push("brightness(1.15)");
+  if (f.boss) filter.push("hue-rotate(255deg) saturate(0.95) brightness(0.85) contrast(1.15)");
+  if (f.blocking && f.state !== "ko") filter.push("brightness(1.12)");
   if (filter.length) ctx.filter = filter.join(" ");
-
-  if (ready) {
-    ctx.drawImage(img, -w / 2, -h, w, h);
-  } else {
-    ctx.fillStyle = f.def.color; ctx.fillRect(-w / 2, -h, w, h);
+  const s = f.dispH / 400;
+  ctx.scale(f.facing * s, s);
+  // Pequeno avanço do corpo no golpe (espaço local: frente = +x)
+  let lx = 0;
+  if (f.state === "punch" || f.state === "kick" || f.state === "special") {
+    const p = Math.min(1, f.stateT / stateDur(f));
+    lx = Math.sin(p * Math.PI) * (f.state === "kick" ? 9 : 12);
   }
-  ctx.filter = "none";
+  ctx.translate(lx, 0);
+  drawFighterBody(f, getPose(f));
   ctx.restore();
 
   // Escudo de defesa
@@ -513,7 +1028,7 @@ function drawFighter(f) {
     ctx.strokeStyle = "rgba(130,190,255,0.85)"; ctx.lineWidth = 5;
     ctx.shadowColor = "#6ab0ff"; ctx.shadowBlur = 16;
     ctx.beginPath();
-    ctx.arc(f.x + f.facing * w * 0.30, f.y - h * 0.52, h * 0.36, f.facing > 0 ? -1.25 : Math.PI - 1.25, f.facing > 0 ? 1.25 : Math.PI + 1.25);
+    ctx.arc(f.x + f.facing * w * 0.30, f.y - h * 0.62, h * 0.38, f.facing > 0 ? -1.25 : Math.PI - 1.25, f.facing > 0 ? 1.25 : Math.PI + 1.25);
     ctx.stroke(); ctx.restore();
   }
   // Brilho do especial pronto (jogador)
@@ -529,6 +1044,11 @@ function drawFighter(f) {
 function draw() {
   ctx.save();
   if (shake > 0) ctx.translate((Math.random() - 0.5) * shake * 2, (Math.random() - 0.5) * shake * 2);
+  if (player && enemy) {
+    const midX = (player.x + enemy.x) / 2;
+    const panX = Math.max(-70, Math.min(70, (midX - W / 2) * 0.25));
+    ctx.translate(W / 2, H / 2); ctx.scale(camZoom, camZoom); ctx.translate(-W / 2 - panX, -H / 2);
+  }
   // Cenário
   if (arenaImg.complete && arenaImg.naturalWidth) ctx.drawImage(arenaImg, 0, 0, W, H);
   else { ctx.fillStyle = "#1a0a0c"; ctx.fillRect(0, 0, W, H); }
@@ -628,6 +1148,7 @@ function startFight() {
   roundsWon = { p: 0, e: 0 };
   roundNum = 1;
   beginRound();
+  lockLandscape();
   showScreen("fight");
   hidePause();
 }
@@ -732,8 +1253,10 @@ function loop(ts) {
   if (screen !== "fight" || !player || !enemy) return;
   const rawDt = Math.min(0.033, lastTs ? (ts - lastTs) / 1000 : 0.016);
   lastTs = ts;
+  if (screen === "fight" && phase === "fight" && !paused && window.innerHeight > window.innerWidth + 40) togglePause(true);
   if (paused) { draw(); return; }
-  const dt = rawDt * timeScale;
+  let dt = rawDt * timeScale;
+  if (hitstop > 0) { hitstop -= rawDt; dt = 0; }
   timeNow += dt;
 
   // Cronômetro e fases
@@ -775,6 +1298,11 @@ function loop(ts) {
     if (phaseT <= 0) afterRound();
   }
 
+  { // Câmera: aproxima quando os lutadores se aproximam
+    const distC = Math.abs(player.x - enemy.x);
+    const targetZ = 1 + clamp01((560 - distC) / 560) * 0.08 + (phase === "finishPrompt" || phase === "finisher" ? 0.04 : 0);
+    camZoom += (targetZ - camZoom) * Math.min(1, rawDt * 4);
+  }
   // IA + lutadores (não atualiza IA fora da fase de luta)
   if (phase === "fight") updateAI(dt);
   else enemy.blocking = false;
@@ -786,6 +1314,33 @@ function loop(ts) {
   updateFx(dt);
   updateHUD();
   draw();
+}
+
+/* ---------- Travar tela DEITADA (paisagem) ---------- */
+function lockLandscape() {
+  try {
+    const SO = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (SO && SO.lock) { const r = SO.lock({ orientation: "landscape" }); if (r && r.catch) r.catch(() => {}); }
+  } catch (e) { /* sem plugin (navegador) */ }
+  try {
+    const so = window.screen && window.screen.orientation;
+    if (document.documentElement.requestFullscreen && so && so.lock) {
+      const thenLock = () => { const lp = so.lock("landscape"); if (lp && lp.catch) lp.catch(() => {}); };
+      const p = document.documentElement.requestFullscreen();
+      if (p && p.then) p.then(thenLock).catch(() => {}); else thenLock();
+    }
+  } catch (e) { /* navegador não permite */ }
+}
+function unlockLandscape() {
+  try {
+    const SO = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenOrientation;
+    if (SO && SO.unlock) { const r = SO.unlock(); if (r && r.catch) r.catch(() => {}); }
+  } catch (e) { /* */ }
+  try {
+    if (document.fullscreenElement && document.exitFullscreen) {
+      const p = document.exitFullscreen(); if (p && p.catch) p.catch(() => {});
+    }
+  } catch (e) { /* */ }
 }
 
 /* ---------- Canvas responsivo ---------- */

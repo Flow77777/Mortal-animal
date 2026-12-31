@@ -67,16 +67,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="android-v1.0.0"
+          TAG="android-v1.1.0"
           NOTES="Jogo de luta **Mortal Animal — Fúria Selvagem** (APK Android).
 
           - 4 lutadores animais humanizados: Leorion (leão), Lupus (lobo), Tigra (tigresa) e Kongor (gorila)
           - Modo escadinha contra o Chefe Sombrio, rounds melhor-de-3, combos, especiais e finalização ANIMALITY
           - Controles touch (celular) e teclado (PC)
+          - **v1.1:** lutadores totalmente articulados (soco estica o braço, chute estica a perna, caminhada, defesa e impacto animados) e tela deitada (paisagem) travada durante a luta
 
           **Como instalar:** baixe o APK, toque nele no celular e permita \"instalar de fontes desconhecidas\" se o Android pedir."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Mortal-Animal.apk --clobber
           else
-            gh release create "$TAG" Mortal-Animal.apk --target "${{ github.sha }}" --title "Mortal Animal — APK Android v1.0.0" --notes "$NOTES"
+            gh release create "$TAG" Mortal-Animal.apk --target "${{ github.sha }}" --title "Mortal Animal — APK Android v1.1.0" --notes "$NOTES"
           fi
