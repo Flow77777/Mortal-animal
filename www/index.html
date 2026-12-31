@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0506">
+<title>Mortal Animal — Fúria Selvagem</title>
+<link rel="icon" href="assets/img/leao.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- ============ MENU ============ -->
+<section id="screen-menu" class="screen active">
+  <div class="menu-bg"></div>
+  <div class="menu-vignette"></div>
+  <div class="menu-content">
+    <div class="logo">
+      <div class="logo-top">MORTAL</div>
+      <div class="logo-main">ANIMAL</div>
+      <div class="logo-sub">⚔ FÚRIA SELVAGEM ⚔</div>
+    </div>
+    <div class="menu-buttons">
+      <button id="btn-play" class="btn btn-primary">▶ JOGAR</button>
+      <button id="btn-howto" class="btn">COMO JOGAR</button>
+      <button id="btn-sound" class="btn btn-small">🔊 SOM: LIGADO</button>
+    </div>
+    <div id="champion-badge" class="champion-badge hidden">🏆 <span></span> — CAMPEÃO DA SELVA</div>
+    <div class="menu-footer">Lute. Vença. Sobreviva à selva. — v1.1</div>
+  </div>
+</section>
+
+<!-- ============ COMO JOGAR ============ -->
+<section id="screen-howto" class="screen">
+  <div class="panel-page">
+    <h2>COMO JOGAR</h2>
+    <div class="howto-grid">
+      <div class="howto-card"><h3>🎯 Objetivo</h3><p>Vença <b>2 rounds</b> contra cada rival. Vença os 3 rivais e o <b>Chefe Sombrio</b> para se tornar o Campeão da Selva!</p></div>
+      <div class="howto-card"><h3>👆 Controles (celular)</h3><p><b>◀ ▶</b> mover &nbsp;•&nbsp; <b>⬆</b> pular<br><b>🛡</b> defender (segurar)<br><b>👊</b> soco rápido • <b>🦵</b> chute forte<br><b>🔥</b> especial — precisa de <b>50 de energia</b></p></div>
+      <div class="howto-card"><h3>⌨️ Teclado (PC)</h3><p><b>A / D</b> mover • <b>W</b> pular • <b>S</b> defender<br><b>J</b> soco • <b>K</b> chute • <b>L</b> especial<br><b>Espaço</b> pular • <b>P / Esc</b> pausar</p></div>
+      <div class="howto-card"><h3>🔥 Dicas de mestre</h3><p>Defender reduz o dano. Errou o chute? Você fica vulnerável! Acumule combos e guarde o especial para quando o rival estiver perto da derrota. No fim do round decisivo, toque em <b>FINALIZAR</b>!</p></div>
+    </div>
+    <button id="btn-howto-back" class="btn btn-primary">← VOLTAR</button>
+  </div>
+</section>
+
+<!-- ============ SELEÇÃO DE LUTADOR ============ -->
+<section id="screen-select" class="screen">
+  <div class="select-page">
+    <h2 class="page-title">ESCOLHA SEU LUTADOR</h2>
+    <p class="page-sub">Derrote os 3 rivais e enfrente o Chefe Sombrio 👑</p>
+    <div id="fighter-grid" class="fighter-grid"></div>
+    <div class="select-footer">
+      <div id="selected-info" class="selected-info">Toque em um lutador para selecionar</div>
+      <button id="btn-fight" class="btn btn-primary btn-fight" disabled>⚔ LUTAR!</button>
+      <button id="btn-select-back" class="btn btn-small">← MENU</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LUTA ============ -->
+<section id="screen-fight" class="screen">
+  <div id="stage">
+    <canvas id="game-canvas" width="1280" height="720"></canvas>
+
+    <!-- HUD -->
+    <div id="hud">
+      <div class="hud-side hud-left">
+        <div class="hud-name" id="name-p">—</div>
+        <div class="hp-bar"><div class="hp-ghost" id="ghost-p"></div><div class="hp-fill" id="hp-p"></div></div>
+        <div class="energy-bar"><div class="energy-fill" id="en-p"></div></div>
+        <div class="round-pips" id="pips-p"><span></span><span></span></div>
+      </div>
+      <div id="timer">99</div>
+      <div class="hud-side hud-right">
+        <div class="hud-name" id="name-e">—</div>
+        <div class="hp-bar"><div class="hp-ghost" id="ghost-e"></div><div class="hp-fill" id="hp-e"></div></div>
+        <div class="energy-bar"><div class="energy-fill" id="en-e"></div></div>
+        <div class="round-pips" id="pips-e"><span></span><span></span></div>
+      </div>
+    </div>
+
+    <div id="combo"></div>
+    <div id="announcer"></div>
+    <div id="special-ready">🔥 ESPECIAL PRONTO! 🔥</div>
+
+    <div id="stage-top-btns">
+      <button id="btn-pause" class="icon-btn" title="Pausar">⏸</button>
+    </div>
+
+    <button id="btn-fatality" class="hidden">⚔ FINALIZAR ⚔</button>
+    <div id="rotate-hint">📱 Vire o celular para lutar melhor!</div>
+  </div>
+
+  <!-- Controles touch -->
+  <div id="controls">
+    <div class="ctrl-left">
+      <button class="ctrl-btn" id="btn-left">◀</button>
+      <button class="ctrl-btn" id="btn-jump">⬆</button>
+      <button class="ctrl-btn" id="btn-right">▶</button>
+    </div>
+    <div class="ctrl-right">
+      <button class="ctrl-btn ctrl-blue" id="btn-block">🛡</button>
+      <button class="ctrl-btn ctrl-red" id="btn-punch">👊</button>
+      <button class="ctrl-btn ctrl-orange" id="btn-kick">🦵</button>
+      <button class="ctrl-btn ctrl-gold" id="btn-special">🔥</button>
+    </div>
+  </div>
+
+  <!-- Pausa -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="overlay-box">
+      <h2>⏸ PAUSADO</h2>
+      <button id="btn-resume" class="btn btn-primary">▶ CONTINUAR</button>
+      <button id="btn-restart" class="btn">↻ REINICIAR LUTA</button>
+      <button id="btn-quit" class="btn">✕ SAIR PARA O MENU</button>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FIM DE JOGO ============ -->
+<section id="screen-end" class="screen">
+  <div class="menu-bg end-bg"></div>
+  <div class="menu-vignette"></div>
+  <div class="menu-content">
+    <div id="end-emoji" class="end-emoji">🏆</div>
+    <h2 id="end-title" class="end-title">CAMPEÃO!</h2>
+    <p id="end-text" class="end-text"></p>
+    <div class="menu-buttons">
+      <button id="btn-again" class="btn btn-primary">↻ LUTAR DE NOVO</button>
+      <button id="btn-change" class="btn">TROCAR LUTADOR</button>
+      <button id="btn-end-menu" class="btn">MENU</button>
+    </div>
+  </div>
+</section>
+
+<script src="js/game.js"></script>
+</body>
+</html>
