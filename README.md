@@ -32,7 +32,10 @@ Dica: vire o celular em modo paisagem para enxergar a arena inteira.
 
 - Personagens, arena e arte de menu foram produzidos em alta resolução digital (`art-src/`) e recortados com transparência por `tools/process_art.py` (chroma-key sobre fundo magenta).
 - Os arquivos finais ficam em `www/assets/img/` e o ícone/splash do app são gerados por `tools/make_android_assets.py`.
-- <!-- CANVA_LINKS -->Pasta/designs no Canva: *(links adicionados na v1.0)*
+- **No Canva** (conta do autor): pasta **"Mortal Animal — Arte do Jogo"** com os designs editáveis:
+  - [Tela inicial (menu)](https://www.canva.com/design/DAHfTamOwtw/view) • [Arena de luta](https://www.canva.com/design/DAHfTRHTe_A/view)
+  - [Leorion — Rei da Selva](https://www.canva.com/design/DAHfTQhUlZQ/view) • [Lupus — Assassino da Noite](https://www.canva.com/design/DAHfTXBrYBU/view)
+  - [Tigra — Ninja Listrada](https://www.canva.com/design/DAHfTXxoiYY/view) • [Kongor — Titã da Montanha](https://www.canva.com/design/DAHfTZlU4hs/view)
 
 ## 🛠️ Tecnologias
 
